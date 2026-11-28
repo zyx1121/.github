@@ -42,6 +42,9 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          # alint needs no packages. Without this, setup-node v5 turns on the
+          # cache of the caller's packageManager (pnpm) and fails without it.
+          package-manager-cache: false
 
       - name: Fetch the alint engine
         env:
