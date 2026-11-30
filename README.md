@@ -125,6 +125,7 @@ A service ships only images that its ci passed, and it builds each image once. T
 6. ship reports `deploy.started`, then `deploy.live` or `deploy.failed`, to golem. Wait for a deploy with `golem-watch <owner/repo> <sha>` (in the golem repo): it exits 0 when the commit is live and 1 when it fails.
 7. A service on our own machines (enderchest, VM 117) uses `target: land` with `tenant: <machine>`. Link it on land first (zyx1121/land README).
 8. A host without Docker (a Bun app in an LXC) ships a bundle: `deploy/release.Dockerfile` builds `FROM scratch` with the files under `/release`, image.yml builds it in the pull request like any image, and ship gets `bundle: <that image>`. The start script then runs the files in place, for example `exec bun build/server.js`.
+9. A Carrel service (an image that runs only while it has requests) uses `target: service`, with `app: <service name>`. Deploy it once with `service_deploy` and link the repo with `service_link` first. It needs no `deploy/carrel-start.sh` and no `compose.yaml`.
 
 ```yaml
 # .github/workflows/ci.yml
