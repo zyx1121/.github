@@ -8,7 +8,6 @@ Only the latest release of each project receives security fixes.
 
 Please do not open a public issue for security problems.
 
-- Preferred: GitHub private vulnerability reporting (the repo's Security tab, "Report a vulnerability").
-- Or mail [yongxiang.zhan@outlook.com](mailto:yongxiang.zhan@outlook.com).
+Use GitHub private vulnerability reporting: the repo's Security tab, then "Report a vulnerability".
 
 Include steps to reproduce and the affected version. You will get a first response within 7 days.

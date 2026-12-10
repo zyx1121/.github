@@ -4,4 +4,4 @@ These projects follow the [Contributor Covenant v2.1](https://www.contributor-co
 
 Short version: be kind, assume good faith, no harassment.
 
-Report problems to [yongxiang.zhan@outlook.com](mailto:yongxiang.zhan@outlook.com). Reports are handled privately.
+Report problems privately through the repo's Security tab ("Report a vulnerability"), or open an issue when it can be public.

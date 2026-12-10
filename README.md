@@ -83,7 +83,7 @@ Defaults for every `zyx1121` repo that does not have its own:
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How changes get proposed and merged |
 | [SECURITY.md](SECURITY.md) | How to report a vulnerability |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Ground rules |
-| [ISSUE_TEMPLATE/](ISSUE_TEMPLATE/), [PULL_REQUEST_TEMPLATE.md](PULL_REQUEST_TEMPLATE.md) | Issue and PR forms |
+| [.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/), [PULL_REQUEST_TEMPLATE.md](PULL_REQUEST_TEMPLATE.md) | Issue forms and the PR template |
 
 ## Shared workflows
 
