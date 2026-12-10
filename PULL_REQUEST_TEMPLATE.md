@@ -1,5 +1,7 @@
-## What
+<!-- Title is a Conventional Commit: `feat: add boomerang cooldown`. -->
 
-## Why
+Closes #
 
-## How to test
+## What changed
+
+## How it was verified

@@ -12,7 +12,8 @@ Thanks for stopping by. These rules apply to every `zyx1121` repo unless that re
 1. Fork and branch from `main`.
 2. Keep the change scoped: one topic per PR.
 3. Make sure CI is green and the README still tells the truth.
-4. PRs are squash-merged, so the PR title becomes the commit message. Write it like one.
+4. PRs are squash-merged, so the PR title becomes the commit message on `main`.
+5. Write the PR title as a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/), for example `feat: add dark mode` or `fix: keep the session after reload`. Release Please builds the next version and the release notes from these titles, so a title like "update stuff" never reaches a release.
 
 ## Style
 
@@ -21,4 +22,4 @@ Thanks for stopping by. These rules apply to every `zyx1121` repo unless that re
 
 ## Questions
 
-Open an issue, or mail [yongxiang.zhan@outlook.com](mailto:yongxiang.zhan@outlook.com).
+Open an issue.
