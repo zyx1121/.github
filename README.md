@@ -167,7 +167,8 @@ These steps took the ci of Portal's pull requests from a p50 of 233 s (n=20) to 
 1. Skip the push to main when the pull request passed the same files: add the `built` job and the conditions below. A skipped job skips every job after it, so `promote` must name the results it needs.
 2. Build once. The image job builds the app, so `check` does not. When `check` runs the typecheck, turn it off in the image build.
 3. Run the checks of one job at the same time (`bun run --parallel`), and put tests that need a database in their own job.
-4. Set `cache: min` on image.yml when the install step is quick. Portal's `bun install` takes 4 s, and its cached layer took 43 s to download and 29 s to upload. Keep `max` when a stage compiles for minutes.
+4. Keep the default `cache: min` of image.yml when the install step is quick. With `max`, the build downloads and unpacks `node_modules`, which takes longer than `bun install`. The Build step, `max` against `min`, p50 of 6 runs each: zyx-tw/ui 62 s and 43 s, meet 86 s and 70 s, finance 26 s and 20 s. Set `max` when a stage before the last one compiles for minutes.
+5. Split a `check` that takes longer than `image` into jobs. The slowest job sets the time of ci, so a shorter `check` changes nothing when `image` is slower.
 
 ```yaml
 # .github/workflows/ci.yml, the changed parts
