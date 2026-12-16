@@ -92,6 +92,7 @@ Defaults for every `zyx1121` repo that does not have its own:
 | [alint.yml](.github/workflows/alint.yml) | Fails a pull request whose added lines break an alint grep rule, or a model rule when the repo has the `ANTHROPIC_API_KEY` secret ([zyx1121/plugin](https://github.com/zyx1121/plugin) `skills/alint`) |
 | [image.yml](.github/workflows/image.yml) | Builds a repo's images once per commit with a registry cache, runs its smoke test, and pushes each as `candidate-<tree>` |
 | [built.yml](.github/workflows/built.yml) | On push to main, says whether a pull request already built and passed these files, so ci can skip its jobs |
+| [passed.yml](.github/workflows/passed.yml) | The same for a repo whose ci builds no image: a pull request whose checks all passed writes down its files, and the push to main looks for them. A fork's run never counts |
 | [promote.yml](.github/workflows/promote.yml) | Makes the candidates `tree-<tree>` after every check passed |
 | [ship.yml](.github/workflows/ship.yml) | On push to main, retags the `tree-` images `sha-<commit>` and `main`, then deploys them. It never builds |
 
@@ -209,3 +210,27 @@ jobs:
       app: <carrel app>
 ```
 
+A repo whose ci builds no image uses passed.yml in place of built.yml. A check that runs on main only keeps its own `if`, without the hit.
+
+```yaml
+# .github/workflows/ci.yml, the changed parts
+jobs:
+  passed:
+    if: github.event_name == 'push'
+    uses: zyx1121/.github/.github/workflows/passed.yml@main
+    permissions:
+      contents: read
+      actions: read
+  check: # the same two lines on every job the pull request ran
+    needs: passed
+    if: ${{ !cancelled() && needs.passed.outputs.hit != 'true' }}
+  mark:
+    needs: [check] # every check
+    if: ${{ !cancelled() && github.event_name != 'push' && needs.check.result == 'success' }}
+    uses: zyx1121/.github/.github/workflows/passed.yml@main
+    permissions:
+      contents: read
+      actions: read
+    with:
+      mark: true
+```
