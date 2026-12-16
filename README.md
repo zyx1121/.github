@@ -93,7 +93,7 @@ Defaults for every `zyx1121` repo that does not have its own:
 | [image.yml](.github/workflows/image.yml) | Builds a repo's images once per commit with a registry cache, runs its smoke test, and pushes each as `candidate-<tree>` |
 | [built.yml](.github/workflows/built.yml) | On push to main, says whether a pull request already built and passed these files, so ci can skip its jobs |
 | [passed.yml](.github/workflows/passed.yml) | The same for a repo whose ci builds no image: a pull request whose checks all passed writes down its files, and the push to main looks for them. A fork's run never counts |
-| [promote.yml](.github/workflows/promote.yml) | Makes the candidates `tree-<tree>` after every check passed |
+| [promote.yml](.github/workflows/promote.yml) | On push and merge_group only, makes the candidates `tree-<tree>` after every check passed and attests them |
 | [ship.yml](.github/workflows/ship.yml) | On push to main, retags the `tree-` images `sha-<commit>` and `main`, then deploys them. It never builds |
 
 A repo calls it with one file:
@@ -130,6 +130,8 @@ A service ships only images that its ci passed, and it builds each image once. T
 8. A host without Docker (a Bun app in an LXC) ships a bundle: `deploy/release.Dockerfile` builds `FROM scratch` with the files under `/release`, image.yml builds it in the pull request like any image, and ship gets `bundle: <that image>`. The start script then runs the files in place, for example `exec bun build/server.js`.
 9. A Carrel service (an image that runs only while it has requests) uses `target: service`, with `app: <service name>`. Deploy it once with `service_deploy` and link the repo with `service_update` (its `link` part) first. It needs no `deploy/carrel-start.sh` and no `compose.yaml`.
 
+A tag name proves nothing, because any branch of the repo can push an image tagged `tree-<tree>`. So promote.yml runs only on `push` and `merge_group`, never on `pull_request`, and attests the digest of each `tree-<tree>` image. built.yml and ship.yml trust the tag only when `gh attestation verify` finds that attestation from promote.yml on a run of the default branch; otherwise main rebuilds and promotes again. Pin every `uses: zyx1121/.github/...` line to a full commit SHA instead of `@main` (use the SHA of the latest commit of this repo; the examples below say `@main` for brevity), so a change to these workflows needs a reviewed commit here and a pull request cannot swap them.
+
 ```yaml
 # .github/workflows/ci.yml
 name: ci
@@ -157,6 +159,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     with:
       images: '["ghcr.io/<owner>/<repo>"]'
 ```
@@ -180,6 +184,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      attestations: read
     with:
       images: '["ghcr.io/<owner>/<repo>"]'
   check: # the same two lines on image
@@ -204,6 +209,7 @@ jobs:
       packages: write
       actions: read
       id-token: write
+      attestations: read
     with:
       images: '["ghcr.io/<owner>/<repo>"]'
       tenant: <carrel tenant>

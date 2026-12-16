@@ -1,6 +1,9 @@
 # Reusable, for a repo's ci, after every other job: makes the images that
 # image.yml pushed as candidate-<tree> into tree-<tree>, the only tag
-# ship.yml deploys. Call it with needs: on all of the repo's checks.
+# ship.yml deploys, and attests each tree-<tree> digest. built.yml and ship.yml
+# trust a tree tag only with that attestation from a run on the default
+# branch, so a pull request cannot plant one. It runs on push and merge_group
+# only, never on pull_request. Call it with needs: on all of the repo's checks.
 name: promote
 
 on:
@@ -14,10 +17,12 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write
+  attestations: write
 
 jobs:
   promote:
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    if: github.event_name == 'push' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -33,4 +38,9 @@ jobs:
           tree=$(git rev-parse 'HEAD^{tree}')
           for name in $(jq -r '.[] | if type == "string" then . else .name end' <<<"$IMAGES"); do
             docker buildx imagetools create -t "$name:tree-$tree" "$name:candidate-$tree"
+            digest=$(docker buildx imagetools inspect "$name:tree-$tree" --format '{{json .Manifest}}' | jq -r .digest)
+            echo "${digest#sha256:}  $name" >> "$RUNNER_TEMP/subjects.txt"
           done
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-checksums: ${{ runner.temp }}/subjects.txt

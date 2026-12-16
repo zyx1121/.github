@@ -1,6 +1,7 @@
 # Reusable, for a repo's ci on push to main: says whether a pull request
-# already built and passed these files. When every image has tree-<tree>,
-# ci has nothing left to prove and skips its jobs; ship.yml deploys the
+# already built and passed these files. When every image has tree-<tree>
+# attested by promote.yml on a run of the default branch, ci has nothing
+# left to prove and skips its jobs; ship.yml deploys the
 # image. Call it on push only, so a pull request does not wait for it.
 name: built
 
@@ -19,6 +20,7 @@ on:
 permissions:
   contents: read
   packages: read
+  attestations: read
 
 jobs:
   built:
@@ -35,12 +37,19 @@ jobs:
       - id: look
         env:
           IMAGES: ${{ inputs.images }}
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           tree=$(git rev-parse 'HEAD^{tree}')
           hit=true
           for name in $(jq -r '.[] | if type == "string" then . else .name end' <<<"$IMAGES"); do
-            docker buildx imagetools inspect "$name:tree-$tree" >/dev/null 2>&1 || hit=false
+            # A tag name proves nothing: a pull request can push any tag. Trust it
+            # only with the attestation of promote.yml on the default branch.
+            gh attestation verify "oci://$name:tree-$tree" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow zyx1121/.github/.github/workflows/promote.yml \
+              --source-ref "refs/heads/$DEFAULT_BRANCH" >/dev/null 2>&1 || hit=false
           done
           echo "tree-$tree: hit=$hit"
           echo "hit=$hit" >> "$GITHUB_OUTPUT"
