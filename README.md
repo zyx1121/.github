@@ -210,7 +210,7 @@ jobs:
       app: <carrel app>
 ```
 
-A repo whose ci builds no image uses passed.yml in place of built.yml. A check that runs on main only keeps its own `if`, without the hit.
+A repo whose ci builds no image uses passed.yml in place of built.yml. A check that runs on main only keeps its own `if`, without the hit. `mark` names each check it needs: `contains(needs.*.result, 'skipped')` was true on a pull request, where `passed` is skipped, and nothing was written down.
 
 ```yaml
 # .github/workflows/ci.yml, the changed parts
