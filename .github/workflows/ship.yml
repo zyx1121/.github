@@ -1,13 +1,12 @@
 # Reusable, for a repo's release on push to main: deploys the images ci
-# passed. It never builds. Once ci on main has promoted the images
-# (promote.yml makes tree-<tree> and attests it), it retags them sha-<commit>
-# and main and deploys. It trusts a tree tag only when promote.yml attested it on a
-# run of the default branch (gh attestation verify), as a second gate after
-# built.yml. When ci has not passed these files yet (main moved
-# meanwhile, or a direct push), it waits for ci on main, and fails if ci
-# fails. It skips a commit that is released or that main has moved past.
-# Rerunning the job deploys a released commit again, for a deploy that failed
-# on the machine after the images were retagged.
+# passed. It never builds. It waits for the push run of ci on main for this
+# commit to pass, reads the image-digests artifact of that run (image.yml
+# writes it), retags each name@digest sha-<commit> and main, and deploys that
+# digest. It never trusts a tag: any branch of the repo can push one, but a
+# pull request cannot write an artifact into the push run of main. It fails
+# when ci fails or the artifact misses an image. It skips a commit that is
+# released or that main has moved past. Rerunning the job deploys a released
+# commit again, for a deploy that failed on the machine after the retag.
 #
 # Target carrel: the release (VERSION plus `files`) goes to a Carrel app,
 # where carrel-deployd runs the start script and rolls back an unhealthy one.
@@ -59,7 +58,7 @@ on:
         type: string
         default: ci.yml
       wait-minutes:
-        description: How long to wait for ci on main when ci has not passed these files yet
+        description: How long to wait for ci on main to pass this commit
         type: number
         default: 20
       golem:
@@ -72,7 +71,6 @@ permissions:
   packages: write
   actions: read
   id-token: write
-  attestations: read
 
 jobs:
   ship:
@@ -99,45 +97,52 @@ jobs:
           set -euo pipefail
           commit=$(git rev-parse HEAD)
           sha="sha-${commit::7}"
-          tree="tree-$(git rev-parse 'HEAD^{tree}')"
           names=$(jq -r '.[] | if type == "string" then . else .name end' <<<"$IMAGES")
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           has() { docker buildx imagetools inspect "$1" >/dev/null 2>&1; }
           all() { for n in $names; do has "$n:$1" || return 1; done; }
-          # A tree tag counts only with promote.yml's attestation from the default branch.
-          trusted() {
-            for n in $names; do
-              gh attestation verify "oci://$n:$1" --repo "$GITHUB_REPOSITORY" \
-                --signer-workflow zyx1121/.github/.github/workflows/promote.yml \
-                --source-ref "refs/heads/$DEFAULT_BRANCH" >/dev/null 2>&1 || return 1
-            done
-          }
-          moved() { [ "$commit" != "$(git ls-remote origin refs/heads/main | cut -f1)" ]; }
-          if moved; then echo "main has moved past $commit; skipping"; exit 0; fi
-          if all "$sha"; then
-            # A rerun of this job means the first deploy failed after the retag: deploy again.
-            if [ "$ATTEMPT" -gt 1 ]; then echo "$sha is tagged; a rerun deploys it again"; echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          moved() { [ "$commit" != "$(git ls-remote origin "refs/heads/$DEFAULT_BRANCH" | cut -f1)" ]; }
+          if moved; then echo "$DEFAULT_BRANCH has moved past $commit; skipping"; exit 0; fi
+          # A rerun of this job means the first deploy failed after the retag:
+          # it goes through the same checks and deploys again.
+          if [ "$ATTEMPT" -eq 1 ] && all "$sha"; then
             echo "$sha is already released"; echo "released=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           deadline=$((SECONDS + WAIT * 60))
-          until all "$tree" && trusted "$tree"; do
-            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$CI_FILE/runs?head_sha=$commit&event=push" --jq '[.workflow_runs[] | select(.status == "completed") | .conclusion]')
-            if [ "$(jq 'map(select(. != "success")) | length' <<<"$runs")" -gt 0 ]; then
-              echo "::error::ci did not pass $commit"; exit 1
-            fi
-            if [ "$(jq 'map(select(. == "success")) | length' <<<"$runs")" -gt 0 ]; then
-              echo "::error::ci passed $commit but $tree is missing; does ci call promote.yml?"; exit 1
+          while :; do
+            # A failed API call is retried until the deadline, never read as a verdict.
+            if runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$CI_FILE/runs?head_sha=$commit&event=push&branch=$DEFAULT_BRANCH" \
+                --jq '[.workflow_runs[] | select(.status == "completed") | {id, conclusion}]'); then
+              if [ "$(jq 'map(select(.conclusion != "success")) | length' <<<"$runs")" -gt 0 ]; then
+                echo "::error::ci did not pass $commit"; exit 1
+              fi
+              run=$(jq -r 'map(select(.conclusion == "success")) | .[0].id // ""' <<<"$runs")
+              [ -z "$run" ] || break
+            else
+              echo "::warning::could not list the ci runs of $commit; trying again"
             fi
             if [ "$SECONDS" -ge "$deadline" ]; then
               echo "::error::ci has not passed $commit after $WAIT minutes"; exit 1
             fi
-            if moved; then echo "main has moved past $commit; skipping"; exit 0; fi
-            echo "Waiting for ci on main to pass these files"
+            if moved; then echo "$DEFAULT_BRANCH has moved past $commit; skipping"; exit 0; fi
+            echo "Waiting for ci on $DEFAULT_BRANCH to pass $commit"
             sleep 10
           done
+          dir="$RUNNER_TEMP/digests"
+          if ! gh run download "$run" --repo "$GITHUB_REPOSITORY" -n image-digests -D "$dir"; then
+            echo "::error::ci run $run of $commit has no image-digests artifact; does ci call image.yml on push?"; exit 1
+          fi
+          digests='{}'
           for n in $names; do
-            docker buildx imagetools create -t "$n:$sha" -t "$n:main" "$n:$tree"
+            digest=$(jq -r --arg n "$n" '.[$n] // ""' "$dir/image-digests.json")
+            if ! [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::ci run $run built no digest for $n"; exit 1
+            fi
+            # Retag the digest ci built, never a tag.
+            docker buildx imagetools create -t "$n:$sha" -t "$n:main" "$n@$digest"
+            digests=$(jq -c --arg n "$n" --arg d "$digest" '.[$n] = $d' <<<"$digests")
           done
+          echo "digests=$digests" >> "$GITHUB_OUTPUT"
           echo "deploy=true" >> "$GITHUB_OUTPUT"
       - if: steps.ship.outputs.deploy == 'true' && inputs.target != 'none'
         name: Tell golem the deploy started
@@ -155,12 +160,14 @@ jobs:
           FILES: ${{ inputs.files }}
           SHA: ${{ steps.ship.outputs.sha }}
           BUNDLE: ${{ inputs.bundle }}
+          DIGESTS: ${{ steps.ship.outputs.digests }}
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/release"
           if [ -n "$BUNDLE" ]; then
-            docker pull --quiet "$BUNDLE:$SHA" >/dev/null
-            cid=$(docker create "$BUNDLE:$SHA" /none)
+            ref="$BUNDLE@$(jq -r --arg n "$BUNDLE" '.[$n] // error("bundle is not one of the images")' <<<"$DIGESTS")"
+            docker pull --quiet "$ref" >/dev/null
+            cid=$(docker create "$ref" /none)
             docker cp "$cid:/release/." "$RUNNER_TEMP/release/"
             docker rm "$cid" >/dev/null
           fi
@@ -179,11 +186,11 @@ jobs:
         name: Name the image by its digest
         env:
           IMAGES: ${{ inputs.images }}
-          SHA: ${{ steps.ship.outputs.sha }}
+          DIGESTS: ${{ steps.ship.outputs.digests }}
         run: |
           set -euo pipefail
           name=$(jq -r '.[0] | if type == "string" then . else .name end' <<<"$IMAGES")
-          digest=$(docker buildx imagetools inspect "$name:$SHA" --format '{{json .Manifest}}' | jq -r .digest)
+          digest=$(jq -r --arg n "$name" '.[$n]' <<<"$DIGESTS")
           echo "image=$name@$digest" >> "$GITHUB_OUTPUT"
       - if: steps.ship.outputs.deploy == 'true' && inputs.target == 'service'
         uses: NYCU-WinLab/carrel-deploy@v2
