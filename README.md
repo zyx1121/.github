@@ -121,6 +121,7 @@ A service ships only images that its ci passed, and it builds each image once. T
 1. `deploy/smoke.sh` starts the stack from the `<name>:ci` images and probes it.
 2. `deploy/carrel-start.sh` reads `VERSION` (`sha-<commit>`), installs `compose.yaml` and starts the stack. It reports ready when web is healthy.
 3. `compose.yaml` runs web with `init: true`, `stop_grace_period: 3s`, and a healthcheck with `start_interval: 1s`.
+   A service that must not drop a request in a deploy runs in 2 slots behind a Caddy that holds the port. Copy `compose.yaml` and `deploy/carrel-start.sh` from [portal](https://github.com/NYCU-WinLab/portal). Its slots use `stop_grace_period: 60s`, so open requests finish. Both versions run together for up to a minute. A migration must keep the version before it working.
 4. The app reads its commit at run time (for example from `VERSION` in `.env`), not at build time. The image is built before the merge commit exists.
 5. A build that needs a secret reads it with `RUN --mount=type=secret,id=NAME,env=NAME`. The image job passes it under `secrets: build-env:` as a JSON object, each value written with `toJSON` so a multi-line value survives: `{"NAME": ${{ toJSON(secrets.NAME) }}}`. `secrets: inherit` does not cross organizations. Its value never lands in a layer, but what the build writes with it does, and `buildcache` keeps every stage: delete such files (for example `.next/cache`) in the same `RUN`. Forks and Dependabot build without secrets.
 6. ship reports `deploy.started`, then `deploy.live` or `deploy.failed`, to golem. Wait for a deploy with `golem-watch <owner/repo> <sha>` (in the golem repo): it exits 0 when the commit is live and 1 when it fails.
@@ -161,7 +162,7 @@ jobs:
 
 #### Make ci shorter
 
-These steps took the ci of Portal's pull requests from 233 s to about 148 s. Measure each job before and after.
+These steps took the ci of Portal's pull requests from a p50 of 233 s (n=20) to 149 s (n=11). Measure each job before and after.
 
 1. Skip the push to main when the pull request passed the same files: add the `built` job and the conditions below. A skipped job skips every job after it, so `promote` must name the results it needs.
 2. Build once. The image job builds the app, so `check` does not. When `check` runs the typecheck, turn it off in the image build.
