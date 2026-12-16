@@ -1,0 +1,46 @@
+# Reusable, for a repo's ci on push to main: says whether a pull request
+# already built and passed these files. When every image has tree-<tree>,
+# ci has nothing left to prove and skips its jobs; ship.yml deploys the
+# image. Call it on push only, so a pull request does not wait for it.
+name: built
+
+on:
+  workflow_call:
+    inputs:
+      images:
+        description: JSON array of image names, or of {"name"} objects as given to image.yml
+        type: string
+        required: true
+    outputs:
+      hit:
+        description: "'true' when ci already passed these files"
+        value: ${{ jobs.built.outputs.hit }}
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  built:
+    runs-on: ubuntu-latest
+    outputs:
+      hit: ${{ steps.look.outputs.hit }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: look
+        env:
+          IMAGES: ${{ inputs.images }}
+        run: |
+          set -euo pipefail
+          tree=$(git rev-parse 'HEAD^{tree}')
+          hit=true
+          for name in $(jq -r '.[] | if type == "string" then . else .name end' <<<"$IMAGES"); do
+            docker buildx imagetools inspect "$name:tree-$tree" >/dev/null 2>&1 || hit=false
+          done
+          echo "tree-$tree: hit=$hit"
+          echo "hit=$hit" >> "$GITHUB_OUTPUT"
