@@ -3,7 +3,7 @@
 # commit: a pull request checks out its merge with main, so its tree is what
 # the squash merge will have. promote.yml makes the candidates tree-<tree>
 # once every check passed. On push and merge_group it also uploads the
-# artifact image-digests, {"<name>": "sha256:..."}: the digest this run
+# artifact image-digests-<key>, {"<name>": "sha256:..."}: the digest this run
 # pushed. ship.yml deploys only that digest, from the push run of main, since
 # a pull request can push any tag but cannot write an artifact into that run.
 name: image
@@ -65,7 +65,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build
+      - id: build
+        name: Build
         env:
           IMAGES: ${{ inputs.images }}
           TREE: ${{ steps.tree.outputs.tree }}
@@ -134,23 +135,26 @@ jobs:
           done
           [ "$failed" = 0 ] || exit 1
           [ "$PUSH" = true ] || exit 0
-          echo '{}' > "$RUNNER_TEMP/image-digests.json"
+          # Each call gets its own artifact, so two image jobs in one run keep both.
+          artifact="image-digests-$(printf '%s ' "${names[@]}" | sha256sum | cut -c1-12)"
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+          echo '{}' > "$RUNNER_TEMP/$artifact.json"
           for j in "${!names[@]}"; do
             n=${names[$j]}
             # Take the digest only when the metadata names the pushed image.
             jq -e --arg ref "$n:candidate-$TREE" '."image.name" == $ref and (."containerimage.digest" | test("^sha256:[0-9a-f]{64}$"))' "$logs/$j.json" >/dev/null \
               || { echo "::error::no pushed digest for $n"; exit 1; }
-            jq --arg n "$n" --slurpfile m "$logs/$j.json" '.[$n] = $m[0]."containerimage.digest"' "$RUNNER_TEMP/image-digests.json" > "$logs/d.json"
-            mv "$logs/d.json" "$RUNNER_TEMP/image-digests.json"
+            jq --arg n "$n" --slurpfile m "$logs/$j.json" '.[$n] = $m[0]."containerimage.digest"' "$RUNNER_TEMP/$artifact.json" > "$logs/d.json"
+            mv "$logs/d.json" "$RUNNER_TEMP/$artifact.json"
           done
-          cat "$RUNNER_TEMP/image-digests.json"
+          cat "$RUNNER_TEMP/$artifact.json"
       # No permission needed: a run writes its own artifacts. A pull request
       # cannot write one into the push run of main, which ship.yml reads.
       - if: env.PUSH == 'true' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: image-digests
-          path: ${{ runner.temp }}/image-digests.json
+          name: ${{ steps.build.outputs.artifact }}
+          path: ${{ runner.temp }}/${{ steps.build.outputs.artifact }}.json
           # A rerun of the job pushes again; keep its digests.
           overwrite: true
       - if: inputs.smoke != ''

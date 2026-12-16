@@ -1,7 +1,7 @@
 # Reusable, for a repo's release on push to main: deploys the images ci
 # passed. It never builds. It waits for the push run of ci on main for this
-# commit to pass, reads the image-digests artifact of that run (image.yml
-# writes it), retags each name@digest sha-<commit> and main, and deploys that
+# commit to pass, reads the image-digests-* artifacts of that run (image.yml
+# writes them), retags each name@digest sha-<commit> and main, and deploys that
 # digest. It never trusts a tag: any branch of the repo can push one, but a
 # pull request cannot write an artifact into the push run of main. It fails
 # when ci fails or the artifact misses an image. It skips a commit that is
@@ -128,13 +128,16 @@ jobs:
             echo "Waiting for ci on $DEFAULT_BRANCH to pass $commit"
             sleep 10
           done
+          # main can move while ci runs.
+          if moved; then echo "$DEFAULT_BRANCH has moved past $commit; skipping"; exit 0; fi
           dir="$RUNNER_TEMP/digests"
-          if ! gh run download "$run" --repo "$GITHUB_REPOSITORY" -n image-digests -D "$dir"; then
+          if ! gh run download "$run" --repo "$GITHUB_REPOSITORY" -p 'image-digests-*' -D "$dir"; then
             echo "::error::ci run $run of $commit has no image-digests artifact; does ci call image.yml on push?"; exit 1
           fi
+          find "$dir" -name '*.json' -exec cat {} + | jq -s add > "$RUNNER_TEMP/digests.json"
           digests='{}'
           for n in $names; do
-            digest=$(jq -r --arg n "$n" '.[$n] // ""' "$dir/image-digests.json")
+            digest=$(jq -r --arg n "$n" '.[$n] // ""' "$RUNNER_TEMP/digests.json")
             if ! [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
               echo "::error::ci run $run built no digest for $n"; exit 1
             fi
@@ -173,6 +176,8 @@ jobs:
           fi
           cp $FILES "$RUNNER_TEMP/release/"
           echo "$SHA" > "$RUNNER_TEMP/release/VERSION"
+          # name@digest per line: a start script that pulls these cannot get a planted tag.
+          jq -r 'to_entries[] | "\(.key)@\(.value)"' <<<"$DIGESTS" > "$RUNNER_TEMP/release/DIGESTS"
           tar czf "$RUNNER_TEMP/release.tar.gz" -C "$RUNNER_TEMP/release" .
       - if: steps.ship.outputs.deploy == 'true' && (inputs.target == 'carrel' || inputs.target == 'land')
         uses: NYCU-WinLab/carrel-deploy@v1

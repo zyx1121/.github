@@ -90,11 +90,11 @@ Defaults for every `zyx1121` repo that does not have its own:
 | Workflow | Does |
 |------|--------|
 | [alint.yml](.github/workflows/alint.yml) | Fails a pull request whose added lines break an alint grep rule, or a model rule when the repo has the `ANTHROPIC_API_KEY` secret ([zyx1121/plugin](https://github.com/zyx1121/plugin) `skills/alint`) |
-| [image.yml](.github/workflows/image.yml) | Builds a repo's images once per commit with a registry cache, runs its smoke test, and pushes each as `candidate-<tree>`. On push it also uploads the pushed digests as the artifact `image-digests` |
+| [image.yml](.github/workflows/image.yml) | Builds a repo's images once per commit with a registry cache, runs its smoke test, and pushes each as `candidate-<tree>`. On push it also uploads the pushed digests as an `image-digests-*` artifact |
 | [built.yml](.github/workflows/built.yml) | Always says `hit=false`, because a registry tag cannot prove that ci passed. It stays so callers need no change |
 | [passed.yml](.github/workflows/passed.yml) | The same for a repo whose ci builds no image: a pull request whose checks all passed writes down its files, and the push to main looks for them. A fork's run never counts |
 | [promote.yml](.github/workflows/promote.yml) | On push and merge_group only, tags the digests of its run `tree-<tree>` after every check passed. The tag is informational |
-| [ship.yml](.github/workflows/ship.yml) | On push to main, waits for ci on main to pass the commit, retags the digests from its `image-digests` artifact `sha-<commit>` and `main`, then deploys them. It never builds |
+| [ship.yml](.github/workflows/ship.yml) | On push to main, waits for ci on main to pass the commit, retags the digests from its `image-digests-*` artifacts `sha-<commit>` and `main`, then deploys them. It never builds |
 
 A repo calls it with one file:
 
@@ -120,7 +120,7 @@ jobs:
 A service ships only images that ci on main built and passed. The pull request builds and tests the same files first, and the merge builds them again from the registry cache. The tag `tree-<git tree>` names the files, not the commit. A pull request checks out its merge with main, so its tree is the tree the squash merge has.
 
 1. `deploy/smoke.sh` starts the stack from the `<name>:ci` images and probes it.
-2. `deploy/carrel-start.sh` reads `VERSION` (`sha-<commit>`), installs `compose.yaml` and starts the stack. It reports ready when web is healthy.
+2. `deploy/carrel-start.sh` reads `VERSION` (`sha-<commit>`), installs `compose.yaml` and starts the stack. It reports ready when web is healthy. The release also has `DIGESTS`, one `<name>@<digest>` per line. Pull those, because a branch can push a `sha-` tag too.
 3. `compose.yaml` runs web with `init: true`, `stop_grace_period: 3s`, and a healthcheck with `start_interval: 1s`.
    A service that must not drop a request in a deploy runs in 2 slots behind a Caddy that holds the port. Copy `compose.yaml` and `deploy/carrel-start.sh` from [portal](https://github.com/NYCU-WinLab/portal). Its slots use `stop_grace_period: 60s`, so open requests finish. Both versions run together for up to a minute. A migration must keep the version before it working.
 4. The app reads its commit at run time (for example from `VERSION` in `.env`), not at build time. The image is built before the merge commit exists.
@@ -130,7 +130,7 @@ A service ships only images that ci on main built and passed. The pull request b
 8. A host without Docker (a Bun app in an LXC) ships a bundle: `deploy/release.Dockerfile` builds `FROM scratch` with the files under `/release`, image.yml builds it in the pull request like any image, and ship gets `bundle: <that image>`. The start script then runs the files in place, for example `exec bun build/server.js`.
 9. A Carrel service (an image that runs only while it has requests) uses `target: service`, with `app: <service name>`. Deploy it once with `service_deploy` and link the repo with `service_update` (its `link` part) first. It needs no `deploy/carrel-start.sh` and no `compose.yaml`.
 
-A tag proves nothing, because any branch of the repo can push an image with any tag. So ship.yml deploys a digest, not a tag. It reads the digest from the `image-digests` artifact of the push run of ci on main, which a pull request cannot write. Pin every `uses: zyx1121/.github/...` line to a full commit SHA instead of `@main`, so a pull request cannot change these workflows. The examples below say `@main` to stay short. Use the SHA of the latest commit of this repo.
+A tag proves nothing, because any branch of the repo can push an image with any tag. So ship.yml deploys a digest, not a tag. It reads the digest from the `image-digests-*` artifacts of the push run of ci on main, which a pull request cannot write. Pin every `uses: zyx1121/.github/...` line to a full commit SHA instead of `@main`, so a pull request cannot change these workflows. The examples below say `@main` to stay short. Use the SHA of the latest commit of this repo.
 
 ```yaml
 # .github/workflows/ci.yml
