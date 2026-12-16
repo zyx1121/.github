@@ -1,0 +1,78 @@
+# Reusable, for a repo whose ci builds no image (built.yml is for the repos
+# that do): remembers which files a ci run passed, so the push to main can skip
+# what the pull request already proved.
+#
+# A call with mark: true, after every check, leaves an artifact named
+# passed-<git tree>. A pull request checks out its merge with main, so its tree
+# is the tree the squash merge has. A call without mark looks for it.
+#
+# A fork can name an artifact as it likes, but GitHub writes down which
+# repository a run's code came from: only a run of this repository's own
+# branches, by the same workflow file, counts.
+name: passed
+
+on:
+  workflow_call:
+    inputs:
+      mark:
+        description: Write down that this run's files passed. Call it with needs on every check
+        type: boolean
+        default: false
+    outputs:
+      hit:
+        description: "'true' when ci already passed these files"
+        value: ${{ jobs.look.outputs.hit }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  look:
+    if: ${{ !inputs.mark }}
+    runs-on: ubuntu-latest
+    outputs:
+      hit: ${{ steps.look.outputs.hit }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # owner/repo/.github/workflows/ci.yml@refs/heads/main, of the caller
+          WORKFLOW: ${{ github.workflow_ref }}
+        run: |
+          set -euo pipefail
+          tree=$(git rev-parse 'HEAD^{tree}')
+          file=${WORKFLOW%%@*}; file=${file#"$GITHUB_REPOSITORY/"}
+          hit=false
+          # Not knowing is a miss: the checks then run as usual.
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=passed-$tree&per_page=100" --jq '
+            .artifacts[] | select(.expired | not) | .workflow_run
+            | select(.head_repository_id != null and .head_repository_id == .repository_id) | .id') || runs=
+          for run in $runs; do
+            path=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .path) || continue
+            if [ "${path%%@*}" = "$file" ]; then
+              hit=true
+              echo "passed in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run"
+              break
+            fi
+          done
+          echo "$tree: hit=$hit"
+          echo "hit=$hit" >> "$GITHUB_OUTPUT"
+
+  mark:
+    if: inputs.mark
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - id: tree
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          echo "$tree" > "$RUNNER_TEMP/tree"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: passed-${{ steps.tree.outputs.tree }}
+          path: ${{ runner.temp }}/tree
+          retention-days: 14
+          overwrite: true
