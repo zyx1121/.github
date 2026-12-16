@@ -161,10 +161,10 @@ jobs:
 
 #### Make ci shorter
 
-Portal's pull request went from 233 s to about 148 s, and its push to main from 236 s to about 15 s, with these steps. Measure each job before and after.
+These steps took the ci of Portal's pull requests from 233 s to about 148 s. Measure each job before and after.
 
 1. Skip the push to main when the pull request passed the same files: add the `built` job and the conditions below. A skipped job skips every job after it, so `promote` must name the results it needs.
-2. Build once. The image job builds the app, so `check` does not. If the build also typechecks and `check` does too, turn it off in the image build only.
+2. Build once. The image job builds the app, so `check` does not. When `check` runs the typecheck, turn it off in the image build.
 3. Run the checks of one job at the same time (`bun run --parallel`), and put tests that need a database in their own job.
 4. Set `cache: min` on image.yml when the install step is quick. Portal's `bun install` takes 4 s, and its cached layer took 43 s to download and 29 s to upload. Keep `max` when a stage compiles for minutes.
 
