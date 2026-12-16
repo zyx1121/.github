@@ -91,6 +91,7 @@ Defaults for every `zyx1121` repo that does not have its own:
 |------|--------|
 | [alint.yml](.github/workflows/alint.yml) | Fails a pull request whose added lines break an alint grep rule, or a model rule when the repo has the `ANTHROPIC_API_KEY` secret ([zyx1121/plugin](https://github.com/zyx1121/plugin) `skills/alint`) |
 | [image.yml](.github/workflows/image.yml) | Builds a repo's images once per commit with a registry cache, runs its smoke test, and pushes each as `candidate-<tree>` |
+| [built.yml](.github/workflows/built.yml) | On push to main, says whether a pull request already built and passed these files, so ci can skip its jobs |
 | [promote.yml](.github/workflows/promote.yml) | Makes the candidates `tree-<tree>` after every check passed |
 | [ship.yml](.github/workflows/ship.yml) | On push to main, retags the `tree-` images `sha-<commit>` and `main`, then deploys them. It never builds |
 
@@ -156,6 +157,34 @@ jobs:
       packages: write
     with:
       images: '["ghcr.io/<owner>/<repo>"]'
+```
+
+#### Make ci shorter
+
+These steps took the ci of Portal's pull requests from 233 s to about 148 s. Measure each job before and after.
+
+1. Skip the push to main when the pull request passed the same files: add the `built` job and the conditions below. A skipped job skips every job after it, so `promote` must name the results it needs.
+2. Build once. The image job builds the app, so `check` does not. When `check` runs the typecheck, turn it off in the image build.
+3. Run the checks of one job at the same time (`bun run --parallel`), and put tests that need a database in their own job.
+4. Set `cache: min` on image.yml when the install step is quick. Portal's `bun install` takes 4 s, and its cached layer took 43 s to download and 29 s to upload. Keep `max` when a stage compiles for minutes.
+
+```yaml
+# .github/workflows/ci.yml, the changed parts
+jobs:
+  built:
+    if: github.event_name == 'push'
+    uses: zyx1121/.github/.github/workflows/built.yml@main
+    permissions:
+      contents: read
+      packages: read
+    with:
+      images: '["ghcr.io/<owner>/<repo>"]'
+  check: # the same two lines on image
+    needs: built
+    if: ${{ !cancelled() && needs.built.outputs.hit != 'true' }}
+  promote:
+    needs: [check, image]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.image.result == 'success' }}
 ```
 
 ```yaml
