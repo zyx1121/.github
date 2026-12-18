@@ -74,6 +74,18 @@ gh api -X PATCH repos/zyx1121/{repo} -F allow_squash_merge=true -F allow_merge_c
 - Topics: 3 to 5 lowercase words. Use one type word (`self-hosted`, `claude-code-plugin`, `mcp`, `website`, `macos-app`, `cli`, `research`, `course-project`), then the main technology and the domain.
 - License: MIT for every public repo.
 
+## Sign-in
+
+A service that signs members in through WinLab Keycloak (auth.winlab.tw) follows the WinLab sign-in standard, on the lab wiki at `infra/sign-in`:
+
+1. Keep a session 30 days without use, renewed once a day of use; at most 90 days, or no cap.
+2. Keep sessions across a deploy: store them in the database or seal them with a key from the environment.
+3. After sign-in, return the member to the page they opened, query included, through a `next` that only accepts paths on the site.
+4. End access within 5 minutes of Keycloak disabling the account.
+5. Sign out of Keycloak too (RP-initiated logout), and set the cookie `__Host-` or `__Secure-`, HttpOnly, Secure, `SameSite=Lax`.
+
+A Next.js site starts from the skeleton of NYCU-WinLab/portal, tts and meet (`lib/auth/`, `proxy.ts`). Add the site to `keycloak/sign-in/sites.json` in NYCU-WinLab/pki: kilo checks every listed site against the standard each night.
+
 ## Health files
 
 Defaults for every `zyx1121` repo that does not have its own:
